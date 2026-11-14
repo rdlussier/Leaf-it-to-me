@@ -218,12 +218,19 @@ li.item .chk{width:38px;height:42px}
 /* Local-first store with optional GitHub sync (one data.json in a private repo). */
 (function(){
 const LS='leaf-store-v1',CFG='leaf-sync-v1',$=id=>document.getElementById(id);
-let store={lists:{},items:{}},cfg={token:'',repo:'rdlussier/Leaf-data',path:'data.json'};
+let store={lists:{},items:{}},cfg={token:'',repo:'rdlussier/Leaf-data',path:'data.json',had:false};
 let syncStart=0,dirtyAt=0,dirty=false,lastSync=0,syncing=false,again=false,err='',timer=null,rev=0,tick=0;
 try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&s.lists&&s.items){store={lists:s.lists,items:s.items};dirty=!!s.dirty;dirtyAt=dirty?Date.now():0;lastSync=s.lastSync||0}}catch(e){}
 try{Object.assign(cfg,JSON.parse(localStorage.getItem(CFG)||'{}'))}catch(e){}
-const persist=()=>{try{localStorage.setItem(LS,JSON.stringify({lists:store.lists,items:store.items,dirty,lastSync}))}catch(e){}};
-const saveCfg=()=>{try{localStorage.setItem(CFG,JSON.stringify(cfg))}catch(e){}};
+/* Durable copies: localStorage plus IndexedDB, and ask the browser not to evict either. */
+const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{try{const q=indexedDB.open('leaf-kv',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}}));
+ return{get:k=>open().then(d=>new Promise((res,rej)=>{const r=d.transaction('kv').objectStore('kv').get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})).catch(()=>undefined),
+  set:(k,v)=>open().then(d=>new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)})).catch(()=>false)}})();
+const keepStorage=()=>{try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}};
+let idbT=null;
+const persist=()=>{const o={lists:store.lists,items:store.items,dirty,lastSync};try{localStorage.setItem(LS,JSON.stringify(o))}catch(e){}clearTimeout(idbT);idbT=setTimeout(()=>idb.set('store',o),400)};
+const saveCfg=()=>{try{localStorage.setItem(CFG,JSON.stringify(cfg))}catch(e){}idb.set('cfg',{...cfg})};
+keepStorage();
 const now=()=>{const t=Date.now();tick=t>tick?t:tick+1;return tick};
 const listeners={lists:[],items:[]};
 function snap(name){const docs=Object.values(store[name]).filter(r=>!r.deleted).map(r=>{const{id,updatedAt,deleted,...rest}=r;return{id,data:()=>rest}});return{docs,size:docs.length,metadata:{fromCache:false,hasPendingWrites:false}}}
@@ -251,7 +258,7 @@ const tfetch=(u,o={})=>{const c=new AbortController(),t=setTimeout(()=>c.abort()
 const authErr=()=>Object.assign(new Error('auth'),{auth:true});
 async function pull(){const r=await tfetch(api(),{headers:hdr(),cache:'no-store'});
  if(r.status===404)return{sha:null,m:{lists:{},items:{}}};
- if(r.status===401||r.status===403)throw authErr();
+ if(r.status===401||(r.status===403&&r.headers.get('x-ratelimit-remaining')!=='0'))throw authErr();
  if(!r.ok)throw new Error('pull '+r.status);const j=await r.json();return{sha:j.sha,m:parse(b64d(j.content))}}
 function push(m,sha){return tfetch(api(),{method:'PUT',headers:{...hdr(),'Content-Type':'application/json'},body:JSON.stringify({message:'Leaf It To Me sync',content:b64e(serialize(m)),...(sha?{sha}:{})})})}
 async function sync(){
@@ -275,7 +282,7 @@ async function sync(){
 function schedule(ms){clearTimeout(timer);timer=setTimeout(sync,ms)}
 const ago=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
 function statusText(){
- if(!cfg.token)return'Saved on this phone only. Tap to set up sync';
+ if(!cfg.token)return cfg.had?'Sync signed out. Your lists are safe on this phone. Tap to sign back in':'Saved on this phone only. Tap to set up sync';
  if(syncing)return'Syncing...';
  if(err==='auth')return'Sync needs a new token. Tap to fix';
  if(!navigator.onLine)return dirty?'Offline. Saved on this phone, will sync later':'Offline. Showing your saved lists';
@@ -294,8 +301,16 @@ $('settings').addEventListener('click',closeSet);
 $('setPanel').addEventListener('click',e=>e.stopPropagation());
 $('setSave').addEventListener('click',()=>{const repo=$('setRepo').value.trim(),tok=$('setToken').value.trim();
  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){$('setStatus').textContent='Enter the repo as owner/name';return}
- cfg.repo=repo;if(tok)cfg.token=tok;saveCfg();$('setToken').value='';err='';status();sync()});
-$('setOff').addEventListener('click',()=>{cfg.token='';saveCfg();err='';status()});
+ cfg.repo=repo;if(tok){cfg.token=tok;cfg.had=true}saveCfg();keepStorage();$('setToken').value='';err='';status();sync()});
+let offArm=0;
+$('setOff').addEventListener('click',e=>{const b=e.currentTarget;
+ if(!offArm){offArm=setTimeout(()=>{offArm=0;b.textContent='Disconnect'},4000);b.textContent='Tap again to sign out';return}
+ clearTimeout(offArm);offArm=0;b.textContent='Disconnect';cfg.token='';cfg.had=false;saveCfg();err='';status()});
+/* Recover from a wiped localStorage using the IndexedDB copies. Merge only, never replace. */
+(async()=>{const[c,s]=await Promise.all([idb.get('cfg'),idb.get('store')]);
+ if(c&&c.token&&!cfg.token){cfg={...cfg,...c};saveCfg()}
+ if(s&&s.lists&&s.items){const m=merge(store,{lists:s.lists,items:s.items});if(sigOf(m)!==sigOf(store)){store=m;rev++;dirty=dirty||!!s.dirty;if(dirty&&!dirtyAt)dirtyAt=Date.now();persist();emit('lists');emit('items')}}
+ status();if(cfg.token)schedule(300)})();
 window.addEventListener('online',()=>{status();schedule(300)});
 window.addEventListener('offline',status);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){status();schedule(300)}});
