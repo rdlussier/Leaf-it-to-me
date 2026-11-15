@@ -177,7 +177,9 @@ li.item .chk{width:38px;height:42px}
 .txt{font-weight:700;font-size:16px;line-height:22px}
 .txt small{font-weight:600;font-size:14px;line-height:18px}
 .sheet .card .empty{font-weight:700}
-.syncbtn{display:none}
+.syncbtn{display:flex;background:transparent;border:0;font:inherit;font-size:13px;margin:0 auto;min-height:44px;cursor:pointer}
+.restore{background:#fff3c4;color:#3b2a10;border:3px solid #3b2a10;border-radius:20px;padding:14px;margin:8px 0;box-shadow:0 4px 0 #1d2f08;display:flex;flex-direction:column;gap:8px}
+.restore b{font-size:17px}.restore button{font:inherit;font-weight:800;min-height:48px;border-radius:14px;border:3px solid #1d2f08;background:#7cb518;color:#1d2f08;cursor:pointer}
 .syncbtn.problem{display:flex;background:transparent;border:0;font:inherit;font-size:13px;font-weight:700;margin:0 auto;min-height:44px;cursor:pointer}
 </style>
 
@@ -317,7 +319,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){status();
 window.addEventListener('pageshow',()=>schedule(300));
 setInterval(()=>{if(!document.hidden){status();if(navigator.onLine&&cfg.token)schedule(100)}},60000);
 status();schedule(400);
-window.LeafStore={db,sync,_debug:()=>({store,cfg:{...cfg,token:cfg.token?'set':''},dirty})};
+window.LeafStore={db,sync,hasToken:()=>!!cfg.token,openSettings:openSet,_debug:()=>({store,cfg:{...cfg,token:cfg.token?'set':''},dirty})};
 })();
 
 </script>
@@ -374,7 +376,9 @@ function render(){
     b.style.setProperty('--t',colorOf(l));b.append(raw(svg(l.icon)),l.title);return b}));
   const open=items.filter(i=>!i.done).length;
   const root=$('lists');root.replaceChildren();let openCard=null;const tiles=[];
-  if(ready&&!lists.length)root.append(h('div',{class:'empty'},'No lists yet. Tap "New list" to plant one.'));
+  if(ready&&!lists.length){
+    if(window.LeafStore&&!LeafStore.hasToken())root.append(h('div',{class:'restore'},h('b',{},'Your lists are not on this phone'),h('span',{},'If you used GitHub sync before, reconnect to bring them all back. Nothing in GitHub gets changed or erased.'),h('button',{type:'button',onclick:()=>LeafStore.openSettings()},'Restore from GitHub')));
+    else root.append(h('div',{class:'empty'},'No lists yet. Tap "New list" to plant one.'))}
   for(const l of (ready?lists:[])){
     const mine=items.filter(i=>i.listId===l.id).sort((a,b)=>(a.order||0)-(b.order||0));
     const act=mine.filter(i=>!i.done),dn=mine.filter(i=>i.done);
@@ -519,6 +523,6 @@ $('newList').addEventListener('click',()=>{
   db.collection('items').onSnapshot(s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));loaded.items=true;if(changed()||!shown)render()});
 })();
 render();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;let rl=0;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl){rl=1;location.reload()}});navigator.serviceWorker.register('sw.js').catch(()=>{})}
 </script>
 </body></html>
