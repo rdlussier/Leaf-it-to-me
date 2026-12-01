@@ -207,8 +207,7 @@ li.item .chk{width:38px;height:42px}
      <div class="edit" style="animation:none">
       <p id="setStatus" style="margin:0;font-weight:700"></p>
       <p style="margin:0;font-size:14px;line-height:1.35">Your lists are always saved on this phone. Add a GitHub access token to also keep them in your private data repo, so Claude and your other devices see them.</p>
-      <input id="setRepo" type="text" value="rdlussier/Leaf-data" aria-label="Data repository (owner/name)" autocapitalize="off" autocomplete="off" spellcheck="false">
-      <input id="setToken" type="password" placeholder="Paste access token (leave blank to keep current)" aria-label="Access token" autocomplete="off">
+      <div id="setFields" style="display:contents"></div>
       <div class="btns"><button id="setSave" class="save" type="button">Save and sync</button><button id="setOff" type="button" class="del">Disconnect</button></div>
      </div></section></div></div>
   
@@ -295,8 +294,12 @@ function statusText(){
 function status(){const t=statusText(),a=$('syncTxt'),b=$('setStatus'),btn=$('syncBtn');if(a)a.textContent=t;if(b)b.textContent=t;if(btn)btn.classList.toggle('problem',!cfg.token||err==='auth'||(!!err&&navigator.onLine)||(dirty&&Date.now()-dirtyAt>120000))}
 /* settings overlay */
 let closeT=null;
-function openSet(){const ov=$('settings');$('setRepo').value=cfg.repo;$('setToken').value='';status();clearTimeout(closeT);ov.classList.remove('closing','open');ov.hidden=false;void ov.offsetWidth;requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add('open')))}
-function closeSet(){const ov=$('settings');if(ov.hidden)return;ov.classList.remove('open');ov.classList.add('closing');closeT=setTimeout(()=>{ov.hidden=true;ov.classList.remove('closing')},280)}
+function mkFields(){const f=$('setFields');f.textContent='';
+ const r=document.createElement('input');r.id='setRepo';r.type='text';r.name='leaf-repo-field';r.value=cfg.repo;r.setAttribute('aria-label','Data repository (owner/name)');r.setAttribute('autocapitalize','off');r.setAttribute('autocomplete','off');r.setAttribute('spellcheck','false');r.setAttribute('data-lpignore','true');r.setAttribute('data-1p-ignore','');
+ const t=document.createElement('input');t.id='setToken';t.type='text';t.name='leaf-sync-field';t.placeholder='Paste access token (leave blank to keep current)';t.setAttribute('aria-label','Access token');t.setAttribute('autocomplete','off');t.setAttribute('autocapitalize','off');t.setAttribute('spellcheck','false');t.setAttribute('data-lpignore','true');t.setAttribute('data-1p-ignore','');t.style.webkitTextSecurity='disc';
+ f.append(r,t)}
+function openSet(){const ov=$('settings');mkFields();status();clearTimeout(closeT);ov.classList.remove('closing','open');ov.hidden=false;void ov.offsetWidth;requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add('open')))}
+function closeSet(){const ov=$('settings');if(ov.hidden)return;ov.classList.remove('open');ov.classList.add('closing');closeT=setTimeout(()=>{ov.hidden=true;ov.classList.remove('closing');$('setFields').textContent=''},280)}
 $('syncBtn').addEventListener('click',()=>{if(cfg.token&&!syncing)sync();openSet()});
 $('setClose').addEventListener('click',closeSet);
 $('settings').addEventListener('click',closeSet);
